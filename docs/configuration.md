@@ -141,6 +141,8 @@ kiln can update itself from GitHub releases (Settings › Updates, or `POST /api
 
 kiln must be able to write the directory its binary lives in (`~/.local/bin` in the standard install). If it cannot, the update fails before draining.
 
+**Installed with Nix:** a kiln running from `/nix/store` never checks for or installs releases, and ignores `auto_update`. Settings › Updates says so, `GET /api/update` reports `"managed": true`, and `POST /api/update/check` and `/apply` return 409. Update it by rebuilding ([docs/nix.md](nix.md)).
+
 **Rollback:** if the new version fails to start twice (systemd's `Restart=on-failure` restarts it), the next start puts `<exe>.prev` back, runs it, and shows why on the dashboard. A start counts from the moment `kiln serve` runs, before it reads `config.json`, so a version that dies early is rolled back too; `kiln bake`, `kiln doctor` and `kiln --version` never count. A start is confirmed after 60 seconds of serving, so restarting kiln twice by hand within 60 seconds of an update also counts as two failed starts and rolls it back. The rolled-back version is recorded in `<data>/update/skip`: `auto_update` never retries it, only a newer release; **Update** in Settings › Updates installs it anyway and clears the record. To roll back by hand, stop kiln and `mv ~/.local/bin/kiln.prev ~/.local/bin/kiln`.
 
 **Access to the release repo:** with a token, kiln reads releases with it. In GitHub App mode it uses the installation token if the App is installed on `update_repo`, and otherwise reads it unauthenticated (never with another installation's token), so a public repo works and a private one needs the App installed on it. A check that cannot see the repo says so in Settings › Updates.

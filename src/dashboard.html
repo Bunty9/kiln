@@ -2227,9 +2227,9 @@ const G = {
   },
   updates: {
     html: () => `<div class="card"><h2>Updates</h2><div id="upd"></div></div>
-      <div class="card"><h2>Update settings</h2>
+      ${S.update?.managed ? '' : `<div class="card"><h2>Update settings</h2>
       <div class="fld"><div><span class="lb">Auto update</span>${hq('autoupdate')}</div><label class="sw"><input type="checkbox" role="switch" id="f-auto_update" data-k="auto_update" aria-label="Auto update" ${draft.auto_update ? 'checked' : ''}><span class="fg2 sm">Install a newer release on its own, once no VM is running. kiln checks every 6 hours.</span></label></div>
-      ${fld('f-update_repo', 'Release repo', `<input type="text" id="f-update_repo" data-k="update_repo" value="${esc(draft.update_repo || 'Bunty9/kiln')}" spellcheck="false" class="mono">`, "owner/name whose GitHub releases kiln installs. Only releases signed with kiln's release key are accepted, whatever the repo.", 'autoupdate')}</div>`,
+      ${fld('f-update_repo', 'Release repo', `<input type="text" id="f-update_repo" data-k="update_repo" value="${esc(draft.update_repo || 'Bunty9/kiln')}" spellcheck="false" class="mono">`, "owner/name whose GitHub releases kiln installs. Only releases signed with kiln's release key are accepted, whatever the repo.", 'autoupdate')}</div>`}`,
     open() { loadUpd(); },
     live() {
       const u = S.update || {};
@@ -2449,6 +2449,8 @@ const UPS = { checking: 'Checking for a release…', downloading: 'Downloading�
 function updHTML() {
   const u = { ...(UP || {}), ...(S.update || {}) }, busy = UPS[u.state];
   const fl = { gnu: 'glibc build', musl: 'static musl build', macos: 'macOS build' }[u.flavor] || '';
+  if (u.managed) return `<dl class="kv"><dt>Running</dt><dd>kiln ${esc(S.version || '—')} <span class="fg2 sm">· Nix package</span></dd></dl>
+    <p class="fg2 sm" style="margin-top:12px">kiln runs from the Nix store, so it does not update itself or check for releases. Update it by rebuilding: <code>nixos-rebuild switch</code> after updating the flake input, or <code>nix profile upgrade</code>.</p>`;
   return `<dl class="kv"><dt>Running</dt><dd>kiln ${esc(S.version || '—')}${fl ? ` <span class="fg2 sm">· ${fl}</span>` : ''}</dd>
     <dt>Latest</dt><dd>${u.latest ? `kiln ${esc(u.latest)}${u.published_at ? ` <span class="fg2 sm">· released ${esc(when(iso(u.published_at)))}</span>` : ''}` : '—'}</dd>
     <dt>Checked</dt><dd>${u.checked_at ? relH(u.checked_at) : 'not yet'}${u.repo ? ` <span class="fg2 sm">· ${esc(u.repo)}</span>` : ''}</dd></dl>

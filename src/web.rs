@@ -1191,6 +1191,9 @@ fn conflict(msg: &str) -> Response {
 
 /// Check now; a failed check is reported in the returned status, not as an HTTP error.
 async fn update_check(State(app): S) -> Response {
+    if update::managed() {
+        return conflict(update::MANAGED);
+    }
     if !update::check(&app).await {
         return conflict(update::busy_msg(&app));
     }
@@ -1199,6 +1202,9 @@ async fn update_check(State(app): S) -> Response {
 
 /// Download, verify, drain and restart into the latest release (progress in GET /api/update).
 async fn update_apply(State(app): S) -> Response {
+    if update::managed() {
+        return conflict(update::MANAGED);
+    }
     if !update::start(&app, true) {
         return conflict(update::busy_msg(&app));
     }

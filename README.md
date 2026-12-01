@@ -187,6 +187,8 @@ install -Dm644 deploy/kiln.service ~/.config/systemd/user/kiln.service
 
 Then bake and start the service as in [Quick start](#quick-start).
 
+On NixOS, the repository is a flake with a package and a `services.kiln` module: see [docs/nix.md](docs/nix.md).
+
 ### The service
 
 The unit ([`deploy/kiln.service`](deploy/kiln.service)) runs `~/.local/bin/kiln serve` with `Restart=on-failure` and `KillMode=mixed`. On stop, kiln stops launching, gives running jobs up to `stop_grace_secs` (default 25) to finish, then kills its VMs and deregisters runners that never got a job; leftovers are swept at the next start. You can also bake from the dashboard instead of the CLI.
@@ -221,7 +223,7 @@ kiln's own CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs this
 
 ## Updates
 
-kiln updates itself from signed GitHub releases: Settings › Updates shows when a new version is out, with its release notes. **Update** downloads the release, checks its Ed25519 signature against the key built into kiln, lets running jobs finish (no new VMs start meanwhile), swaps the binary and restarts in place. If the new version fails to start twice, kiln restores the previous one. Set `auto_update` to install new releases on its own when the box is idle. Each release ships a glibc build and a fully static musl build for x86_64 and arm64 Linux, plus an Apple Silicon build; kiln updates to the same kind and CPU it is. Details: [docs/configuration.md](docs/configuration.md#updates).
+kiln updates itself from signed GitHub releases: Settings › Updates shows when a new version is out, with its release notes. **Update** downloads the release, checks its Ed25519 signature against the key built into kiln, lets running jobs finish (no new VMs start meanwhile), swaps the binary and restarts in place. If the new version fails to start twice, kiln restores the previous one. Set `auto_update` to install new releases on its own when the box is idle. Each release ships a glibc build and a fully static musl build for x86_64 and arm64 Linux, plus an Apple Silicon build; kiln updates to the same kind and CPU it is. A kiln installed with Nix does not update itself: rebuild instead. Details: [docs/configuration.md](docs/configuration.md#updates).
 
 ## Dashboard tour
 
@@ -278,6 +280,7 @@ The full reference (every field, range, live-versus-restart behaviour, environme
 |---|---|
 | [docs/stacks.md](docs/stacks.md) | Language and tool compatibility, pricing, migration tips |
 | [docs/architecture.md](docs/architecture.md) | How kiln works: lifecycle, scheduling, cache, egress, API |
+| [docs/nix.md](docs/nix.md) | The Nix package and the NixOS module |
 | [docs/apple-silicon.md](docs/apple-silicon.md) | Running kiln on an Apple Silicon Mac (experimental, untested) |
 | [docs/configuration.md](docs/configuration.md) | Every setting, environment variable, file and command |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Development setup, tests, deploying |
