@@ -56,6 +56,17 @@ const DL_PER_VM: u32 = 4;
 const DL_VM_FDS: usize = MAX_BLOCKS;
 const DL_FDS: usize = 4 * DL_VM_FDS;
 
+/// `DL_FDS`, or half of the open-files limit (raised to the hard limit at startup) when that is lower: stalled
+/// downloads must not leave kiln without descriptors for its sockets, logs and QEMU.
+fn dl_fds() -> usize {
+    let mut r = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+    // SAFETY: r is a valid rlimit.
+    if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut r) } != 0 {
+        return DL_FDS;
+    }
+    DL_FDS.min(usize::try_from(r.rlim_cur / 2).unwrap_or(DL_FDS))
+}
+
 /// Who is on the other end of a connection, as decided by the host (never by the job).
 #[derive(Clone, Debug)]
 pub struct Caller {
@@ -117,7 +128,7 @@ fn router_with(
         budget,
         disk,
         http,
-        dl_fds: Arc::new(tokio::sync::Semaphore::new(DL_FDS)),
+        dl_fds: Arc::new(tokio::sync::Semaphore::new(dl_fds())),
         dl_vm: Mutex::default(),
         lock: Arc::new(tokio::sync::Mutex::new(())),
     });
@@ -196,6 +207,7 @@ pub fn discard_dead(root: &FsPath, live: &[String]) {
             acct(root, |a| a.staged.remove(&name));
         }
     }
+    remove_detached(root);
 }
 
 // ---------------------------------------------------------------- byte accounting
@@ -416,11 +428,22 @@ pub fn usage(root: &FsPath) -> Usage {
 }
 
 /// Delete a repo's trusted entries (dashboard "clear cache").
-pub fn clear_repo(root: &FsPath, identity: &str) -> std::io::Result<()> {
+/// Only moves them aside, which is quick enough to do under the caller's lock; [`remove_detached`] deletes them.
+pub fn detach_repo(root: &FsPath, identity: &str) -> std::io::Result<Option<PathBuf>> {
     *USAGE.lock().unwrap_or_else(|e| e.into_inner()) = None;
-    match remove_counted(root, &repo_dir(root, identity), None) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
-        _ => Ok(()),
+    std::fs::create_dir_all(root.join("trash"))?;
+    let to = root.join("trash").join(random_hex(8));
+    match std::fs::rename(repo_dir(root, identity), &to) {
+        Ok(()) => Ok(Some(to)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// Delete what [`detach_repo`] moved aside (and anything a crash left there).
+pub fn remove_detached(root: &FsPath) {
+    for e in std::fs::read_dir(root.join("trash")).into_iter().flatten().flatten() {
+        let _ = remove_counted(root, &e.path(), None);
     }
 }
 
@@ -1199,7 +1222,8 @@ pub(crate) mod tests {
         let (total, per) = usage(&root);
         assert_eq!((per[&a.repo].0, per[&b.repo].0), (2, 1));
         assert!(per[&a.repo].1 > per[&b.repo].1 && total == per[&a.repo].1 + per[&b.repo].1 && !per.contains_key("nobody"));
-        clear_repo(&root, &a.repo).unwrap();
+        detach_repo(&root, &a.repo).unwrap();
+        remove_detached(&root);
         assert!(!usage(&root).1.contains_key(&a.repo), "cleared at once, not after a minute");
     }
 
@@ -1223,9 +1247,11 @@ pub(crate) mod tests {
         assert_eq!(promote(&root, "vm-a", u64::MAX).unwrap(), (1, 0));
         assert!(!s.exists());
         assert!(lookup(&root, &a, "p", &[], "v").is_some() && lookup(&root, &b, "p", &[], "v").is_none());
-        clear_repo(&root, &b.repo).unwrap();
+        detach_repo(&root, &b.repo).unwrap();
+        remove_detached(&root);
         assert!(lookup(&root, &a, "p", &[], "v").is_some(), "clearing one repo leaves the other");
-        clear_repo(&root, &a.repo).unwrap();
+        detach_repo(&root, &a.repo).unwrap();
+        remove_detached(&root);
         assert!(lookup(&root, &a, "p", &[], "v").is_none());
     }
 

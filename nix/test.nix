@@ -15,11 +15,23 @@ self:
     virtualisation.diskSize = 4096;
   };
 
+  # No settings: the dashboard owns config.json, the module only sets `listen` in it.
+  nodes.dash = {
+    imports = [ self.nixosModules.kiln ];
+    services.kiln = {
+      enable = true;
+      listen = "127.0.0.1:9000";
+    };
+    environment.systemPackages = [ pkgs.curl ];
+    virtualisation.memorySize = 2048;
+    virtualisation.diskSize = 4096;
+  };
+
   testScript = ''
     import json
 
-    def as_user(user, cmd):
-        return machine.succeed(f"runuser -u {user} -- env XDG_RUNTIME_DIR=/run/user/$(id -u {user}) KILN_DATA=/var/lib/kiln {cmd}")
+    def as_user(user, cmd, m=machine):
+        return m.succeed(f"runuser -u {user} -- env XDG_RUNTIME_DIR=/run/user/$(id -u {user}) KILN_DATA=/var/lib/kiln {cmd}")
 
     machine.wait_for_unit("user@{}.service".format(machine.succeed("id -u kiln").strip()))
     machine.wait_until_succeeds("runuser -u kiln -- env XDG_RUNTIME_DIR=/run/user/$(id -u kiln) systemctl --user is-active kiln")
@@ -58,8 +70,16 @@ self:
         machine.wait_for_unit("user@{}.service".format(machine.succeed("id -u alice").strip()))
         machine.fail("runuser -u alice -- env XDG_RUNTIME_DIR=/run/user/$(id -u alice) systemctl --user is-active kiln")
 
-    with subtest("stop leaves no VM scope behind"):
+    with subtest("stop ends the service"):
         as_user("kiln", "systemctl --user stop kiln")
         machine.fail("pgrep -u kiln -f 'kiln serve'")
+
+    with subtest("without settings, only listen is the module's"):
+        dash.wait_until_succeeds("test -S /var/lib/kiln/serve.sock")
+        assert json.loads(dash.succeed("cat /var/lib/kiln/config.json")) == {"listen": "127.0.0.1:9000"}
+        dash.succeed("""echo '{"max_vms": 3, "listen": "0.0.0.0:7878"}' > /var/lib/kiln/config.json""")
+        as_user("kiln", "systemctl --user restart kiln", dash)
+        dash.wait_until_succeeds("curl -s -o /dev/null http://127.0.0.1:9000/")
+        assert json.loads(dash.succeed("cat /var/lib/kiln/config.json")) == {"max_vms": 3, "listen": "127.0.0.1:9000"}
   '';
 }

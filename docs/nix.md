@@ -53,7 +53,7 @@ Pin a release with `github:Bunty9/kiln/v0.2.8`. A kiln running from the Nix stor
 | `package` | this flake's `kiln` | |
 | `user`, `group` | `"kiln"` | created; the user is in `kvm`, lingers (its systemd manager starts at boot) and has subordinate uid and gid ranges for filtered egress |
 | `dataDir` | `"/var/lib/kiln"` | `KILN_DATA` and the user's home, mode 0700. It needs well over 15 GB free: the base image, a cache disk per repo, the Docker mirror. It cannot be under a path job VMs' QEMU may read (`/usr`, `/etc`, `/opt`, `/nix/store` and the like) |
-| `listen` | `"0.0.0.0:7878"` | the dashboard's address, written into `config.json` |
+| `listen` | `"0.0.0.0:7878"` | the dashboard's address, written into `config.json` at every start (a change saved from the dashboard lasts until the next restart) |
 | `openFirewall` | `false` | open `listen`'s port |
 | `settings` | `{}` | `config.json` fields ([configuration.md](configuration.md)) |
 | `environmentFile` | `null` | `KILN_GITHUB_TOKEN`, `KILN_FORGE_<ID>_TOKEN` |
@@ -61,7 +61,7 @@ Pin a release with `github:Bunty9/kiln/v0.2.8`. A kiln running from the Nix stor
 
 QEMU, `qemu-img`, `xorriso`, `curl`, rootlesskit, slirp4netns, nftables, systemd and, when `services.tailscale` is on, `tailscale` are on the service's PATH.
 
-**`settings` or the dashboard.** With `settings` set, every start of the service writes them (with `listen`) to `<dataDir>/config.json`, mode 0600. Changes saved from the dashboard work until the next restart or `nixos-rebuild switch`, then the module's settings are back. Leave `settings` empty and the dashboard owns `config.json`. Fields you leave out keep kiln's defaults.
+**`settings` or the dashboard.** With `settings` set, every start of the service writes them (with `listen`) to `<dataDir>/config.json`, mode 0600. Changes saved from the dashboard work until the next restart or `nixos-rebuild switch`, then the module's settings are back. Leave `settings` empty and the dashboard owns `config.json`, except `listen`. Fields you leave out keep kiln's defaults.
 
 **Secrets.** Never put a token in `settings`: it ends up in the world-readable Nix store. Use `environmentFile`, which the `kiln` user must be able to read, because kiln runs as that user, not root: with sops-nix, `sops.secrets."kiln.env".owner = "kiln";`, with agenix, `age.secrets.kiln-env.owner = "kiln";`. Tokens, a GitHub App and notification destinations saved from the dashboard live in the data directory as on any install.
 

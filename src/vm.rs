@@ -2075,22 +2075,28 @@ pub fn clear_cache(app: &App, repo: &str) -> Result<()> {
     if !app.all_repos().iter().any(|r| r.eq_ignore_ascii_case(repo)) {
         bail!("not a configured repo");
     }
-    let vms = app.vms.lock().unwrap();
-    if vms.iter().any(|v| v.state.is_active() && v.repo.eq_ignore_ascii_case(repo))
-        || app.committing.lock().unwrap().contains(&repo.to_ascii_lowercase())
+    let root = app.data.join("gha-cache");
     {
-        bail!("jobs of {repo} are running: clear the cache when they finish");
+        let vms = app.vms.lock().unwrap();
+        if vms.iter().any(|v| v.state.is_active() && v.repo.eq_ignore_ascii_case(repo))
+            || app.committing.lock().unwrap().contains(&repo.to_ascii_lowercase())
+        {
+            bail!("jobs of {repo} are running: clear the cache when they finish");
+        }
+        // A pending overlay left behind would be merged into the next cache: fail rather than clear half.
+        match std::fs::remove_file(pending_file(&app.data, repo)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e).context("removing the pending cache overlay"),
+            _ => {}
+        }
+        crate::ghacache::detach_repo(&root, &repo_identity(&app.cfg(), repo)).context("clearing the Actions cache")?;
+        match std::fs::remove_file(cache_file(&app.data, repo)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+            _ => {}
+        }
     }
-    // A pending overlay left behind would be merged into the next cache: fail rather than clear half.
-    match std::fs::remove_file(pending_file(&app.data, repo)) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e).context("removing the pending cache overlay"),
-        _ => {}
-    }
-    crate::ghacache::clear_repo(&app.data.join("gha-cache"), &repo_identity(&app.cfg(), repo)).context("clearing the Actions cache")?;
-    match std::fs::remove_file(cache_file(&app.data, repo)) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
-        _ => Ok(()),
-    }
+    // A repo's entries can be hundreds of GB: deleted without holding the VM list.
+    crate::ghacache::remove_detached(&root);
+    Ok(())
 }
 
 // ---------------------------------------------------------------- Actions cache identity and policy
@@ -2100,6 +2106,10 @@ pub fn clear_cache(app: &App, repo: &str) -> Result<()> {
 pub fn repo_identity(cfg: &crate::Config, repo: &str) -> String {
     let Ok(rr) = RepoRef::parse(repo) else { return format!("unparsed|{}", repo.to_ascii_lowercase()) };
     let fc = cfg.forges.iter().flatten().find(|f| f.id == rr.forge);
+    // A forge removed while its VM runs must not fall back to github.com: `gl:acme/demo` is not GitHub's acme/demo.
+    if fc.is_none() && rr.forge != crate::forge::ForgeId::github() {
+        return format!("unparsed|{}", repo.to_ascii_lowercase());
+    }
     let kind = fc.map_or(crate::forge::Kind::GitHub, |f| f.kind);
     let host = fc.and_then(|f| f.url.as_deref()).map_or("github.com".to_string(), |u| {
         reqwest::Url::parse(u)
@@ -2122,7 +2132,10 @@ fn gha_caller(cfg: &crate::Config, v: &Vm, image: Option<&str>, jwt_runner: Opti
     // A cold run (tag, release, refusal) had its cache disk discarded and sets its own URL: the host serves it no local cache either.
     let cold = v.cache == CacheUse::Discarded || v.verdict.as_ref().is_some_and(|(c, _)| c != "ok");
     let local = cfg.gha_cache && cfg.cache && image == Some("patched") && !cold;
-    Ok(crate::ghacache::Caller { vm_id: v.id.clone(), repo: repo_identity(cfg, &v.repo), local, can_write: local })
+    // Only a job whose saves can be promoted may stage: one with the cache disk attached (promotion goes with the
+    // disk's verdict), and not a pull request or another non-push run, whose saves would only take staging quota.
+    let promotable = v.cache == CacheUse::Read && v.run.as_ref().is_none_or(|r| r.event == "push");
+    Ok(crate::ghacache::Caller { vm_id: v.id.clone(), repo: repo_identity(cfg, &v.repo), local, can_write: local && promotable })
 }
 
 /// The listener's resolver: peer socket -> VM through the kernel, then the VM's policy. `server`: the listener's address.
@@ -6839,12 +6852,13 @@ print("ok")
         // The same path on two forges, and a re-added id for another host, are different repos.
         assert_ne!(repo_identity(&cfg, "gl:a/b"), repo_identity(&cfg, "g2:a/b"));
         assert_ne!(repo_identity(&cfg, "gl:a/b"), repo_identity(&crate::Config::default(), "gl:a/b"));
+        assert_eq!(repo_identity(&crate::Config::default(), "gl:acme/demo"), "unparsed|gl:acme/demo", "not GitHub's acme/demo");
     }
 
     #[test]
     fn gha_policy_table() {
         let on = crate::Config { gha_cache: true, cache: true, ..crate::Config::default() };
-        let v = |s| Vm { runner_id: Some(7), repo: "Acme/Demo".into(), ..vm("kiln-1-0", s, None) };
+        let v = |s| Vm { runner_id: Some(7), repo: "Acme/Demo".into(), cache: CacheUse::Read, ..vm("kiln-1-0", s, None) };
         let p =
             |cfg: &crate::Config, v: &Vm, image: Option<&str>, jwt| gha_caller(cfg, v, image, jwt).map(|c| (c.local, c.can_write, c.repo));
         let ident = "github|github.com|acme/demo".to_string();
@@ -6876,6 +6890,11 @@ print("ok")
         ] {
             assert_eq!(cold(cache, verdict), Ok((false, false)), "{cache:?} {verdict:?}");
         }
+        // Reads but no writes: no cache disk (it was being committed at boot), or a run whose saves cannot be promoted.
+        assert_eq!(cold(CacheUse::None, None), Ok((true, false)), "no cache disk");
+        let run = |event: &str| Vm { run: Some(Run { event: event.into(), ..Run::default() }), ..v(State::Busy) };
+        assert_eq!(p(&on, &run("pull_request"), Some("patched"), None).map(|x| (x.0, x.1)), Ok((true, false)), "pull request");
+        assert_eq!(p(&on, &run("push"), Some("patched"), None).map(|x| (x.0, x.1)), Ok((true, true)), "push");
         assert!(p(&on, &v(State::Busy), Some("patched"), Some(8)).is_err(), "a token for another runner");
         assert!(p(&on, &Vm { runner_id: None, ..v(State::Busy) }, Some("patched"), Some(8)).is_err());
     }

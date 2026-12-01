@@ -186,12 +186,19 @@ in
             done
           ''}"
         ]
-        ++
-          lib.optional (cfg.settings != { })
-            "${pkgs.writeShellScript "kiln-config" ''
-              install -m 0600 ${configFile} "$KILN_DATA/config.json.tmp"
-              mv -f "$KILN_DATA/config.json.tmp" "$KILN_DATA/config.json"
-            ''}";
+        # With settings, config.json is the rendered file; without, the dashboard's file with `listen` set.
+        ++ [
+          "${pkgs.writeShellScript "kiln-config" ''
+            c="$KILN_DATA/config.json"
+            ${
+              if cfg.settings != { } then
+                ''install -m 0600 ${configFile} "$c.tmp"''
+              else
+                ''{ [ -s "$c" ] && cat "$c" || echo '{}'; } | ${lib.getExe pkgs.jq} --arg l ${lib.escapeShellArg cfg.listen} '.listen = $l' > "$c.tmp"''
+            }
+            mv -f "$c.tmp" "$c"
+          ''}"
+        ];
         ExecStart = "${lib.getExe cfg.package} serve";
         EnvironmentFile = lib.mkIf (cfg.environmentFile != null) cfg.environmentFile;
         TimeoutStartSec = 60;
