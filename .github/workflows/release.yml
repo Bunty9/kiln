@@ -1,7 +1,8 @@
-# Tag vX.Y.Z on a main commit to publish a release. Five tarballs, all Ed25519-signed:
+# Tag vX.Y.Z on a main commit to publish a release. Linux tarballs, all Ed25519-signed:
 # kiln-X.Y.Z-x86_64-linux.tar.gz and kiln-X.Y.Z-aarch64-linux.tar.gz need glibc 2.39+ (Ubuntu 24.04,
 # Debian 13 or newer); the -musl variants are fully static and run on any Linux of that CPU;
 # kiln-X.Y.Z-aarch64-macos.tar.gz is for Apple Silicon (ad-hoc signed by the linker, not notarized).
+# The macOS build is excluded for now (build-macos is skipped): releases ship the four Linux tarballs.
 # x86_64 is built on the kiln box, aarch64 Linux and macOS on GitHub-hosted native runners.
 # Each tarball has a .sha256 and a .sig (raw Ed25519 signature of the tarball's bytes);
 # running kilns install only releases signed with the key whose public half is in src/update.rs.
@@ -126,7 +127,9 @@ jobs:
           retention-days: 1
 
   build-macos:
-    runs-on: macos-14 # Apple Silicon
+    # Excluded for now: re-enable by removing this line and adding build-macos and aarch64-macos back in sign.
+    if: false
+    runs-on: macos-15 # Apple Silicon
     permissions:
       contents: read
     steps:
@@ -168,8 +171,8 @@ jobs:
           retention-days: 1
 
   sign:
-    # Runs only if every build succeeded: a release is all five platforms or nothing.
-    needs: [build, build-arm, build-macos]
+    # Runs only if every build succeeded: a release is all four Linux platforms or nothing.
+    needs: [build, build-arm]
     runs-on: [self-hosted, kiln]
     environment: release
     permissions:
@@ -183,19 +186,19 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          # dist (x86_64 Linux), dist-arm (aarch64 Linux), dist-macos.
+          # dist (x86_64 Linux), dist-arm (aarch64 Linux).
           pattern: dist*
           merge-multiple: true
           path: dist
-      - name: Check all five tarballs are here
+      - name: Check all four tarballs are here
         run: |
           v="${GITHUB_REF_NAME#v}"
-          for p in x86_64-linux x86_64-linux-musl aarch64-linux aarch64-linux-musl aarch64-macos; do
+          for p in x86_64-linux x86_64-linux-musl aarch64-linux aarch64-linux-musl; do
             for ext in "" .sha256; do
               [ -s "dist/kiln-$v-$p.tar.gz$ext" ] || { echo "missing dist/kiln-$v-$p.tar.gz$ext"; exit 1; }
             done
           done
-          [ "$(find dist -name "*.tar.gz" | wc -l)" -eq 5 ] || { echo "unexpected tarballs:"; find dist; exit 1; }
+          [ "$(find dist -name "*.tar.gz" | wc -l)" -eq 4 ] || { echo "unexpected tarballs:"; find dist; exit 1; }
       - name: Verify the SHA-256 files
         run: cd dist && sha256sum -c ./*.sha256
       - name: Sign
