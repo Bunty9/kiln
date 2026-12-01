@@ -1695,8 +1695,10 @@ async fn tick(app: &Arc<App>, cfg: &Config) -> Result<HashMap<String, HashMap<u3
             }
             // A debug hold must not keep a queued job waiting: end the oldest, one per waiting job.
             // Not while GitHub is refusing runner registration: the freed slot couldn't be used.
-            if let (false, Some(m)) = (held || api.fails > 0, held_block(demand, cfg.max_vms, active, holds)) {
-                waiting_on_holds += demand;
+            // Only jobs the repo cap lets launch count: ending a hold for one it keeps waiting frees nothing.
+            let demand_now = repo_room.map_or(demand, |(_, room)| demand.min(room));
+            if let (false, Some(m)) = (held || api.fails > 0, held_block(demand_now, cfg.max_vms, active, holds)) {
+                waiting_on_holds += demand_now;
                 vm::release_oldest_hold(app, waiting_on_holds);
                 if blocked.is_none() {
                     blocked = Some(("held", m));
@@ -2072,6 +2074,27 @@ mod tests {
         let _ = tick(&app, &cfg).await;
         let w = app.poll.lock().unwrap().waiting.clone();
         w.iter().map(|w| w.reason).collect()
+    }
+
+    /// A repo at its cap must not end another repo's debug hold: the freed slot could not be used.
+    #[tokio::test]
+    async fn a_capped_repo_keeps_other_holds() {
+        let m = forge_test_mock::Mock::github().await;
+        let (app, mut cfg) = tick_app("cap-keeps-hold", &m, None);
+        cfg.max_vms = 2;
+        cfg.max_vms_per_repo = 1;
+        let vm = |id: &str, repo: &str, state: &str, hold: Option<u64>| -> vm::Vm {
+            serde_json::from_value(serde_json::json!({
+                "id": id, "repo": repo, "runner_id": 1, "state": state, "job": "j", "result": null,
+                "started": 1, "busy_since": 1, "ended": null, "note": null, "hold_until": hold
+            }))
+            .unwrap()
+        };
+        let until = now() + 3600;
+        app.vms.lock().unwrap().extend([vm("kiln-8-0", "acme/demo", "busy", None), vm("kiln-9-0", "other/repo", "held", Some(until))]);
+        let _ = tick(&app, &cfg).await;
+        let hold = app.vms.lock().unwrap().iter().find(|v| v.id == "kiln-9-0").unwrap().hold_until;
+        assert_eq!(hold, Some(until), "the hold is kept");
     }
 
     #[tokio::test]
