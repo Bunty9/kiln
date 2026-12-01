@@ -53,7 +53,7 @@ openssl pkeyutl -verify -pubin -keyform DER -inkey pub.der -rawin -in "$f" -sigf
 | Linux x86_64 | `x86_64-linux-musl` | fully static, runs on any x86_64 Linux |
 | Linux arm64 | `aarch64-linux` | needs glibc 2.39 or newer |
 | Linux arm64 | `aarch64-linux-musl` | fully static, runs on any arm64 Linux |
-| macOS, Apple Silicon | `aarch64-macos` | experimental; follow [docs/apple-silicon.md](docs/apple-silicon.md) (launchd service, `shasum -a 256 -c` instead of `sha256sum -c`) |
+| macOS, Apple Silicon | `aarch64-macos` | experimental, and paused after 0.2.7 (releases have no macOS build for now); follow [docs/apple-silicon.md](docs/apple-silicon.md) (launchd service, `shasum -a 256 -c` instead of `sha256sum -c`) |
 
 Every tarball is signed with the same Ed25519 key. The macOS binary carries the linker's ad-hoc code signature, which Apple Silicon requires, but it is not notarized by Apple; a download through curl is not quarantined, so it runs without a Gatekeeper prompt. Intel Macs have no release build. You can also install [from crates.io or source](#other-ways-to-install).
 
@@ -223,7 +223,7 @@ kiln's own CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs this
 
 ## Updates
 
-kiln updates itself from signed GitHub releases: Settings › Updates shows when a new version is out, with its release notes. **Update** downloads the release, checks its Ed25519 signature against the key built into kiln, lets running jobs finish (no new VMs start meanwhile), swaps the binary and restarts in place. If the new version fails to start twice, kiln restores the previous one. Set `auto_update` to install new releases on its own when the box is idle. Each release ships a glibc build and a fully static musl build for x86_64 and arm64 Linux, plus an Apple Silicon build; kiln updates to the same kind and CPU it is. A kiln installed with Nix does not update itself: rebuild instead. Details: [docs/configuration.md](docs/configuration.md#updates).
+kiln updates itself from signed GitHub releases: Settings › Updates shows when a new version is out, with its release notes. **Update** downloads the release, checks its Ed25519 signature against the key built into kiln, lets running jobs finish (no new VMs start meanwhile), swaps the binary and restarts in place. If the new version fails to start twice, kiln restores the previous one. Set `auto_update` to install new releases on its own when the box is idle. Each release ships a glibc build and a fully static musl build for x86_64 and arm64 Linux (an Apple Silicon build up to 0.2.7, paused for now); kiln updates to the same kind and CPU it is. A kiln installed with Nix does not update itself: rebuild instead. Details: [docs/configuration.md](docs/configuration.md#updates).
 
 ## Dashboard tour
 

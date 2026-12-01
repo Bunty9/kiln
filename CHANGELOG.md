@@ -12,6 +12,9 @@ All notable changes to kiln are documented here. The format follows [Keep a Chan
 
 - **Job VMs' QEMU may read `/nix/store`** (Landlock), where NixOS keeps QEMU, its libraries and firmware; on other hosts the path does not exist and nothing changes. kiln refuses a data directory under it.
 - **A kiln running from the Nix store does not update itself.** It never checks for releases and ignores `auto_update`; Settings › Updates says to rebuild instead, `GET /api/update` reports `"managed": true`, and checking or applying an update returns 409.
+- **No macOS build for now.** Releases ship the four Linux tarballs; `build-macos` and the macOS pull request check are skipped (GitHub retired the macos-14 runner image). A macOS kiln stays on 0.2.7 until the build is back.
+- Dependencies: url 2.5.8 to 2.5.9 (RUSTSEC-2026-0592, a stack overflow in `Url::origin()` on nested `blob:` URLs).
+
 
 ## [0.2.7] - 2026-10-29
 
