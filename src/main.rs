@@ -805,7 +805,7 @@ async fn run() -> Result<()> {
     let data = std::path::absolute(&data)?;
     // First, before anything likely to fail (a bad config.json included), so a new version
     // that dies early still counts its boots and gets rolled back. CLI runs never count.
-    if is_serve(std::env::args().nth(1).as_deref()) {
+    if is_serve(std::env::args().nth(1).as_deref()) && !update::managed() {
         update::on_start(&data);
     }
     std::fs::create_dir_all(data.join("vms"))?;
@@ -890,7 +890,9 @@ async fn run() -> Result<()> {
             let sched = tokio::spawn(scheduler(app.clone()));
             tokio::spawn(mirror::supervise(app.clone()));
             tokio::spawn(ghacache::serve(app.clone()));
-            tokio::spawn(update::supervise(app.clone()));
+            if !update::managed() {
+                tokio::spawn(update::supervise(app.clone()));
+            }
             tokio::spawn(telemetry::supervise(app.clone()));
             tokio::spawn(wfscan::supervise(app.clone()));
             // In its own task: the dashboard keeps serving while a stop drains.

@@ -34,8 +34,9 @@ pub static ENFORCED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBo
 /// The argv[1] that makes `main` run [`main`] instead of the service.
 pub const ARG: &str = "__confine";
 
-/// Read and execute: the programs and libraries QEMU loads, its firmware and config.
-const SYSTEM: [&str; 6] = ["/usr", "/lib", "/lib64", "/bin", "/etc", "/opt"];
+/// Read and execute: the programs and libraries QEMU loads, its firmware and config. NixOS keeps
+/// all of them in `/nix/store`; a path that does not exist is skipped.
+const SYSTEM: [&str; 7] = ["/usr", "/lib", "/lib64", "/bin", "/etc", "/opt", "/nix/store"];
 /// Read-only kernel interfaces QEMU inspects (CPU topology, its own fds and limits).
 const KERNEL: [&str; 2] = ["/proc", "/sys"];
 /// The device nodes QEMU opens, read-write with ioctls: KVM, and the usual character devices.
@@ -196,6 +197,7 @@ mod tests {
     fn data_dir_must_not_be_readable_by_qemu() {
         assert_eq!(exposed(std::path::Path::new("/opt/kiln-does-not-exist")), Some("/opt"));
         assert_eq!(exposed(std::path::Path::new("/etc/kiln")), Some("/etc"));
+        assert_eq!(exposed(std::path::Path::new("/nix/store/kiln-does-not-exist")), Some("/nix/store"));
         assert_eq!(exposed(&std::env::temp_dir().join("kiln-data")), None);
         assert_eq!(exposed(std::path::Path::new("/optional/kiln")), None, "a prefix is not a parent");
     }

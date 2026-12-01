@@ -157,6 +157,7 @@ pub fn json(app: &App) -> Value {
         "checked_at": s.checked_at,
         "auto": cfg.auto_update,
         "repo": cfg.update_repo,
+        "managed": managed(),
     })
 }
 
@@ -164,9 +165,10 @@ pub fn json(app: &App) -> Value {
 pub fn compact(app: &App) -> Value {
     let s = app.update.lock().unwrap();
     let latest = s.latest.as_ref().map(|r| r.version.clone());
-    let available = latest.as_deref().is_some_and(|l| newer(l, VERSION));
+    // A status saved by an earlier install from a tarball must not offer an update.
+    let available = !managed() && latest.as_deref().is_some_and(|l| newer(l, VERSION));
     let (state, progress) = shown(&s);
-    json!({ "latest": latest, "available": available, "state": state, "error": s.error, "progress": progress, "rollback": s.rollback })
+    json!({ "latest": latest, "available": available, "state": state, "error": s.error, "progress": progress, "rollback": s.rollback, "managed": managed() })
 }
 
 /// The `restart` object of /api/state: saved settings that apply only after a restart
@@ -370,6 +372,14 @@ fn sibling(exe: &Path, suffix: &str) -> PathBuf {
     s.push(suffix);
     s.into()
 }
+
+/// kiln runs from the Nix store: the package manager updates it (a rebuild), never kiln itself.
+pub fn managed() -> bool {
+    std::env::current_exe().is_ok_and(|e| e.starts_with("/nix/store"))
+}
+
+/// The answer to a check or an update while [`managed`].
+pub const MANAGED: &str = "kiln is installed from the Nix store: update it by rebuilding (nixos-rebuild switch, or nix profile upgrade)";
 
 /// This process's executable, refused once it was replaced on disk (Linux reports
 /// that as a " (deleted)" suffix of /proc/self/exe).

@@ -11,11 +11,14 @@ All notable changes to kiln are documented here. The format follows [Keep a Chan
 - **A failure summary on failed jobs.** When a GitHub or Gitea job ends failed, kiln stores `failure: {step, lines}` in the VM record: the failing step and up to 20 `##[error]`, `FAIL` and `Error:` lines (ANSI removed, repeated lines counted once). It is in `/api/state`, above the log on the job page, and in `job.failed` notifications (step and the first 3 lines, as `failure_step` and `failure_lines` in the generic payload). `kiln logs --failed` prints it when present. GitLab jobs have no summary yet.
 - **kiln warns when a workflow asks for a longer timeout than kiln allows.** At start and about once a day per GitHub repo, kiln reads `.github/workflows/*.yml` on the default branch (a line scan, no extra API beyond one directory listing and one read per file; files over 256 KB are skipped). A `timeout-minutes` above `job_timeout_mins` on a job that runs on kiln's label (or may, for a matrix or expression) raises a `workflow_timeout` health item naming the repo, file, job and both numbers (Overview banner, `health.raised`); it clears when fixed. When kiln kills such a job at the limit, the job's note says what the workflow asked for.
 - **Settings › Cache shows when each repo's cache disk was last used** (a job ran on it, not only when it was last saved), next to its size and the per-repo Clear button.
+- **Nix flake and NixOS module** (#148). The repository builds `kiln` with Nix (`nix build github:Bunty9/kiln`, `x86_64-linux` and `aarch64-linux`) and has a `services.kiln` module that runs it as a systemd user service of a dedicated `kiln` user: in `kvm`, lingering, with subordinate ids for filtered egress, a 0700 data directory, `settings` rendered to `config.json` at each start, tokens from an `environmentFile`, and the shipped unit's drain on stop. A NixOS VM test checks the module, and a `nix` workflow builds both on pull requests. See `docs/nix.md`.
 
 ### Changed
 
 - **No macOS build for now.** Releases ship the four Linux tarballs; `build-macos` and the macOS pull request check are skipped (GitHub retired the macos-14 runner image). A macOS kiln stays on 0.2.7 until the build is back.
 - Dependencies: url 2.5.8 to 2.5.9 (RUSTSEC-2026-0592, a stack overflow in `Url::origin()` on nested `blob:` URLs).
+- **Job VMs' QEMU may read `/nix/store`** (Landlock), where NixOS keeps QEMU, its libraries and firmware; on other hosts the path does not exist and nothing changes. kiln refuses a data directory under it.
+- **A kiln running from the Nix store does not update itself.** It never checks for releases and ignores `auto_update`; Settings › Updates says to rebuild instead, `GET /api/update` reports `"managed": true`, and checking or applying an update returns 409.
 
 ### Fixed
 
