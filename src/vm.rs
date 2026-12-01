@@ -236,6 +236,9 @@ pub struct Vm {
     /// The local Actions cache's account of this VM's job (none when it never used it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gha: Option<GhaUse>,
+    /// Why a failed job failed: its failing step and first error lines (older records have none).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<crate::failure::Failure>,
 }
 
 impl Vm {
@@ -533,6 +536,7 @@ pub fn launch(app: Arc<App>, repo: String, cpus: u32, warm: bool) {
         fork: false,
         pid: None,
         gha: None,
+        failure: None,
     };
     // Registered before the task starts so Kill and shutdown also work during JIT/qemu-img.
     let kill = Arc::new(tokio::sync::Notify::new());
@@ -578,7 +582,7 @@ pub fn launch(app: Arc<App>, repo: String, cpus: u32, warm: bool) {
                 v.state = State::Done;
             }
         });
-        if let Some(v) = v {
+        if let Some(mut v) = v {
             let note = v.note.as_deref().unwrap_or("-");
             // GitHub-wide: one warning per backoff step, not one per VM or tick.
             let step = match mint {
@@ -624,6 +628,23 @@ pub fn launch(app: Arc<App>, repo: String, cpus: u32, warm: bool) {
                 retire(&app, &v.repo, vec![(v.id.clone(), rid)], Reason::Unused).await;
             }
             record_usage(&app.data, &v);
+            // A failed job (not cancelled, refused or killed): its log says why. Read after the record is
+            // persisted and the runner retired, so the reads cannot delay them; the notification waits
+            // for the summary. GitHub's steps.log is local; Gitea's log is read from the forge. GitLab
+            // has neither (kiln-steps runs for GitHub only), so its records carry no summary.
+            if crate::notify::outcome(&v) == Some("failed") && !v.refused() && !v.fork {
+                let log = dir.join("steps.log");
+                v.failure = tokio::task::spawn_blocking(move || crate::failure::from_file(&log)).await.ok().flatten();
+                if v.failure.is_none() {
+                    v.failure = forge_failure(&app, &v).await;
+                }
+                if v.failure.is_some() {
+                    update(&app, &id, |x| x.failure = v.failure.clone());
+                    if dir.exists() {
+                        persist(&app, &v);
+                    }
+                }
+            }
             crate::notify::job_ended(&app, &v);
         }
         // Last: shutdown waits on `kills` to know cleanup is complete.
@@ -631,6 +652,18 @@ pub fn launch(app: Arc<App>, repo: String, cpus: u32, warm: bool) {
         app.kills.lock().unwrap().remove(&id);
         prune(&app);
     });
+}
+
+/// A Gitea job's failure summary, from the log the forge keeps: one download (every page request
+/// fetches the whole log), 15 s at most.
+async fn forge_failure(app: &App, v: &Vm) -> Option<crate::failure::Failure> {
+    let (f, rr) = forge_for(app, &v.repo).ok()?;
+    if f.kind() != crate::forge::Kind::Gitea {
+        return None;
+    }
+    let id = v.job_id.as_deref().and_then(|j| j.parse().ok()).or_else(|| v.job_url.as_deref().and_then(job_id))?;
+    let p = tokio::time::timeout(Duration::from_secs(15), f.job_log(&rr, id, 0)).await.ok()?.ok()?;
+    crate::failure::summarize(p.text.lines().map(String::from))
 }
 
 /// Idle VMs of `repo` and size `cpus` (online for 30s+, oldest first) that
@@ -4385,6 +4418,7 @@ mod tests {
             fork: false,
             pid: None,
             gha: None,
+            failure: None,
         }
     }
 
@@ -6442,6 +6476,7 @@ print("ok")
             fork: false,
             pid: None,
             gha: None,
+            failure: None,
         }
     }
 
