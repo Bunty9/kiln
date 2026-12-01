@@ -3633,7 +3633,7 @@ pub async fn doctor(app: &App, cli: bool) -> Vec<Check> {
     out
 }
 
-/// (ok, detail) of the doctor's `actions cache` row. `image` is base.json's `gha_cache` (None: baked before RECIPE 15);
+/// (ok, detail) of the doctor's `actions cache` row. `image` is base.json's `gha_cache` (None: no image, or a hand-made one);
 /// an unsupported image is a warning, not a failure: jobs on it use GitHub's cache as before.
 fn gha_doctor(on: bool, listening: bool, image: Option<&str>, runner: &str) -> (bool, String) {
     // The listener is also the Results proxy of every patched image (artifacts), so it matters with the cache off too.
@@ -3650,7 +3650,7 @@ fn gha_doctor(on: bool, listening: bool, image: Option<&str>, runner: &str) -> (
     match image {
         Some("patched") => (true, format!("{l}; image patched for runner {runner}")),
         Some(why) => (true, format!("warning: {l}, but the image is {why}: jobs use GitHub's cache")),
-        None => (true, format!("warning: {l}, but the image was baked before the Actions cache: rebake it (jobs use GitHub's cache)")),
+        None => (true, format!("warning: {l}, but the image does not record a runner patch: rebake it (jobs use GitHub's cache)")),
     }
 }
 

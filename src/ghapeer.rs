@@ -62,23 +62,41 @@ fn read(path: &str) -> String {
     std::fs::read_to_string(path).unwrap_or_default()
 }
 
-/// The pid (of kiln's own user) that owns socket `inode`. Stops at the first match.
+/// The pid (of kiln's own user) that owns socket `inode`. One scan at a time, and each records every socket it sees:
+/// a burst of new connections costs one walk of /proc, not one each, and a job opening connections in a loop keeps at
+/// most one thread scanning.
 fn owner_pid(inode: u64) -> Option<u32> {
+    static SEEN: Mutex<Option<HashMap<u64, u32>>> = Mutex::new(None);
+    let mut g = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(&pid) = g.as_ref().and_then(|m| m.get(&inode)) {
+        return Some(pid);
+    }
+    let m = scan_sockets();
+    let pid = m.get(&inode).copied();
+    *g = Some(m);
+    pid
+}
+
+/// Socket inode -> pid for every process of kiln's own user.
+fn scan_sockets() -> HashMap<u64, u32> {
     use std::os::unix::fs::MetadataExt;
     // SAFETY: geteuid has no preconditions.
     let me = unsafe { libc::geteuid() };
-    let want = format!("socket:[{inode}]");
-    for e in std::fs::read_dir("/proc").ok()?.flatten() {
+    let mut out = HashMap::new();
+    for e in std::fs::read_dir("/proc").into_iter().flatten().flatten() {
         let Some(pid) = e.file_name().to_str().and_then(|n| n.parse::<u32>().ok()) else { continue };
         if e.metadata().is_ok_and(|m| m.uid() != me) {
             continue;
         }
-        let Ok(fds) = std::fs::read_dir(format!("/proc/{pid}/fd")) else { continue };
-        if fds.flatten().any(|f| std::fs::read_link(f.path()).is_ok_and(|l| l.to_str() == Some(want.as_str()))) {
-            return Some(pid);
+        for f in std::fs::read_dir(format!("/proc/{pid}/fd")).into_iter().flatten().flatten() {
+            let inode =
+                std::fs::read_link(f.path()).ok().and_then(|l| l.to_str()?.strip_prefix("socket:[")?.strip_suffix(']')?.parse().ok());
+            if let Some(i) = inode {
+                out.insert(i, pid);
+            }
         }
     }
-    None
+    out
 }
 
 /// The VM a process belongs to: its cgroup scope, else the pid or an ancestor kiln started for a VM.
@@ -123,8 +141,8 @@ impl Peers {
     }
 
     /// The VM whose process holds the client end of the connection `peer` -> `server`; `vm_of` maps a pid to a VM.
-    // ponytail: synchronous /proc reads on the request path (a table read per call, an fd scan per new connection);
-    // a spawn_blocking and a netlink sock_diag query if this ever shows up in a profile.
+    // ponytail: synchronous /proc reads on the request path (a table read per call, an fd scan per new connection, one
+    // at a time); a netlink sock_diag query if this ever shows up in a profile.
     pub fn vm_for_peer(&self, peer: SocketAddr, server: SocketAddr, vm_of: &dyn Fn(u32) -> Option<String>) -> Option<String> {
         let inode = Self::inode(peer, server)?;
         {
