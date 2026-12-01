@@ -24,6 +24,7 @@ All notable changes to kiln are documented here. The format follows [Keep a Chan
 ### Fixed
 
 - **Dashboard polish.** The Actions cache shows "0 MB" for an empty cache, hides "Using X of Y GB" while the switch is off, and the Clear confirmation mentions the Actions cache. A Diagnostics check that passes with a warning shows an amber badge. On a 320px phone the repo page's run rows give the title room (buttons wrap under it) and long workflow paths wrap. On touch screens, chips, buttons, summaries, `?` buttons and links are at least 32px tall.
+- **`kiln wait` refuses a target it cannot match exactly.** An empty sha (`kiln wait sha:`) or a short prefix matched every recent run whose sha started with it, so the exit code could come from unrelated runs, and a branch name waited 2 minutes for a run that never appears. A sha must now be 7 to 64 hex characters, otherwise `kiln wait` exits 6 at once. `kiln jobs --sha` matches in any case, as `kiln wait` already did.
 
 ## [0.2.7] - 2026-10-29
 
