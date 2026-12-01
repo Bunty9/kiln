@@ -17,7 +17,6 @@ All notable changes to kiln are documented here. The format follows [Keep a Chan
 
 - **Dashboard polish.** The Actions cache shows "0 MB" for an empty cache, hides "Using X of Y GB" while the switch is off, and the Clear confirmation mentions the Actions cache. A Diagnostics check that passes with a warning shows an amber badge. On a 320px phone the repo page's run rows give the title room (buttons wrap under it) and long workflow paths wrap. On touch screens, chips, buttons, summaries, `?` buttons and links are at least 32px tall.
 
-
 ## [0.2.7] - 2026-10-29
 
 Reliability release: VM launches no longer fail when other programs of the same user hold io_uring memory, a VM that runs out of memory takes only itself, a scheduler panic restarts kiln instead of leaving it idle, and only one `kiln serve` runs per data directory. GitHub jobs kiln loses (a crash or restart under them, a shutdown, a dashboard kill) no longer hang their run: kiln force-cancels it and removes the runner. A new command line (`kiln status`, `jobs`, `logs`, `wait`, `rerun`) gives scripts and agents the real outcome as an exit code, `/api/state` says why queued jobs wait, and runs GitHub holds as pending are flagged. The Overview gains job hover cards that stay current, synced host graphs and event icons; burning cards now show on phones; notification messages can link to the dashboard; usage statistics count why jobs did not pass. rustls, rustls-webpki, webpki-roots and tokio are updated for RustSec advisories. The base image recipe is unchanged (`RECIPE` 14): no rebake.
