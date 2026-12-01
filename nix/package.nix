@@ -33,14 +33,13 @@ rustPlatform.buildRustPackage (finalAttrs: {
   preCheck = ''
     export HOME=$TMPDIR
   '';
-  # These run the Ubuntu guest's #!/bin/bash scripts, look for a fake QEMU process, or run `env`
-  # from /usr/bin, none of which the build sandbox has; check.yml runs them.
+  # The guest_* and prejob_hook* tests run the Ubuntu guest's #!/bin/bash scripts; the others
+  # look for a fake QEMU process or run `env` from /usr/bin. The build sandbox has none of
+  # these, and check.yml runs them all. --skip matches substrings.
   checkFlags = map (t: "--skip=${t}") [
+    "vm::tests::guest_"
+    "vm::tests::prejob_hook"
     "mixed_tests::a_vm_whose_qemu_still_runs_is_not_reclaimed"
-    "vm::tests::guest_docker_gate_waits_for_the_detach"
-    "vm::tests::guest_kiln_exec"
-    "vm::tests::guest_run_gitea"
-    "vm::tests::prejob_hook_detaches_the_cache_for_tags_and_releases"
     "vm::tests::sockets_in_q_are_never_followed"
   ];
 
