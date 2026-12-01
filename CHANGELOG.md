@@ -4,6 +4,10 @@ All notable changes to kiln are documented here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.2.8] - 2026-12-02
+
+Cache and packaging release: GitHub jobs can save and restore `actions/cache` on the kiln host instead of GitHub (off by default while it soaks), and kiln can be installed from a Nix flake with a NixOS module. Optional CPU and IO pressure holds and per-repo VM caps keep a busy host from starting more jobs than it can run; a failed job's record carries the failing step and its first error lines (dashboard, API, notifications, `kiln logs --failed`); kiln warns when a workflow asks for a longer timeout than it allows; `kiln wait` refuses a sha it cannot match exactly. Releases ship the four Linux builds only for now: the macOS build is paused. **The base image recipe is now 15: kiln launches nothing on an older image and rebakes it by itself (`auto_rebake`, on by default), so jobs wait for that bake after the upgrade (5 to 30 minutes, depending on the host and its network).**
+
 ### Added
 
 - **Local Actions cache (off by default while it soaks).** With `gha_cache` on (Settings › Cache, or `"gha_cache": true`; applies to the next job, no restart), `actions/cache`, the `setup-*` caches and `Swatinem/rust-cache` on GitHub repos are saved and restored on the kiln host instead of GitHub, with no workflow change. Only a successful push to the default branch (or a cache branch) writes the shared cache, pull requests read it but cannot change it, and release and tag builds skip it; what each VM calls is decided from the kernel, never from the job. Settings › Cache shows its size and each repo's entries (Clear now clears both caches), the job page shows what a job restored and saved and whether it was promoted, `kiln doctor` has an `actions cache` row, and usage statistics report whether it is on (`features.gha_cache`). Linux hosts only; Gitea and GitLab are not served yet, and protobuf clients such as sccache go to GitHub. **Rebake the image to use it:** the bake now patches the Actions runner (a runner kiln cannot patch is left alone and reported as unsupported, and its jobs use GitHub's cache). `gha_cache_gb` sizes the shared cache only: a job's staged uploads are limited separately (10 GB per VM or half of `gha_cache_gb`, whichever is less, `gha_cache_gb` across VMs, and the data disk keeping max(2 GB, 5%) free) and never evict, so a full cache keeps rotating on promotion. Keys and versions are capped at 512 bytes and restore keys at 10; a longer key or longer list is refused, as GitHub does.
@@ -15,8 +19,8 @@ All notable changes to kiln are documented here. The format follows [Keep a Chan
 
 ### Changed
 
+- **Upgrade note:** kiln launches nothing on an image baked by 0.2.7 or older (the guest recipe is now 15: the bake patches the Actions runner). `auto_rebake` (on by default) rebuilds it as soon as kiln has network (a bake takes 5 to 30 minutes); with it off, rebake by hand after upgrading.
 - **No macOS build for now.** Releases ship the four Linux tarballs; `build-macos` and the macOS pull request check are skipped (GitHub retired the macos-14 runner image). A macOS kiln still sees newer releases in Settings › Updates, but installing one fails (there is no macOS tarball): it stays on 0.2.7 until the build is back.
-- **Upgrade note:** kiln launches nothing on an image baked by 0.2.7 or older (the guest recipe is now 15: the bake patches the Actions runner). `auto_rebake` (on by default) rebuilds it as soon as kiln has network, in a few minutes; with it off, rebake by hand after upgrading.
 - Dependencies: url 2.5.8 to 2.5.9 (RUSTSEC-2026-0592, a stack overflow in `Url::origin()` on nested `blob:` URLs), anyhow 1.0.105, bytes 1.12.2, landlock 0.4.8. Workflow actions: upload-artifact 7.0.2, download-artifact 8.0.2, setup-node 7, rust-cache 2.9.3.
 - **Job VMs' QEMU may read `/nix/store`** (Landlock), where NixOS keeps QEMU, its libraries and firmware; on other hosts the path does not exist and nothing changes. kiln refuses a data directory under it.
 - **A kiln running from the Nix store does not update itself.** It never checks for releases and ignores `auto_update`; Settings › Updates says to rebuild instead, `GET /api/update` reports `"managed": true`, and checking or applying an update returns 409.
@@ -337,7 +341,8 @@ First release.
 - Idle VMs booted under older security settings (egress mode, debug keys) are recycled before they can take a job.
 - Mirror binary is pinned and verified by checksum; the mirror is pull-only on host loopback.
 
-[Unreleased]: https://github.com/Bunty9/kiln/compare/v0.2.7...HEAD
+[Unreleased]: https://github.com/Bunty9/kiln/compare/v0.2.8...HEAD
+[0.2.8]: https://github.com/Bunty9/kiln/compare/v0.2.7...v0.2.8
 [0.2.7]: https://github.com/Bunty9/kiln/compare/v0.2.6...v0.2.7
 [0.2.6]: https://github.com/Bunty9/kiln/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/Bunty9/kiln/compare/v0.2.4...v0.2.5

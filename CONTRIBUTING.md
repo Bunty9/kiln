@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping with kiln. Everyone taking part is expected to follow the [code of conduct](CODE_OF_CONDUCT.md). It is a small codebase on purpose: nine Rust files under `src/` and one HTML file for the dashboard.
+Thanks for helping with kiln. Everyone taking part is expected to follow the [code of conduct](CODE_OF_CONDUCT.md). It is a small codebase on purpose: a few dozen Rust files under `src/`, no framework and one HTML file for the dashboard.
 
 ## Development setup
 
@@ -26,11 +26,22 @@ cargo build
 | `src/update.rs` | Over-the-air updates from signed releases: verify, drain, swap, roll back |
 | `src/confine.rs` | `kiln __confine`: the Landlock ruleset a job VM's QEMU runs under |
 | `src/audit.rs` | Audit log of API writes (`<data>/audit.log`) |
+| `src/forge/` | Forges: identity and `forges[]` config (`mod.rs`), GitHub, GitLab and Gitea, the normalised runner console, SSRF-safe HTTP (`net.rs`) |
+| `src/ghacache.rs`, `src/ghapeer.rs` | The local Actions cache server on 127.0.0.1:5001, and which VM owns a connection to it (from the kernel, never the request) |
+| `src/cli.rs` | `kiln status`, `jobs`, `logs`, `wait`, `rerun`: a client for the running kiln over `<data>/serve.sock` |
+| `src/failure.rs` | The failure summary of a failed job's steps log |
+| `src/wfscan.rs` | The daily scan for workflow `timeout-minutes` above `job_timeout_mins` |
+| `src/notify.rs` | Outbound notifications (signed JSON, Slack, Discord, ntfy) |
+| `src/resil.rs`, `src/boot.rs` | Host resilience (per-VM scopes, pressure holds, limits) and the first minutes after a start |
+| `src/host.rs`, `src/history.rs`, `src/telemetry.rs` | Host graphs, the 90-day job history, opt-in usage statistics |
+| `src/platform.rs` | What differs between Linux (KVM) and macOS (Hypervisor.framework) |
+| `src/forge_test_mock.rs`, `src/mixed_tests.rs` | Test-only: a mock forge server, and one kiln ticked against GitHub, GitLab and Gitea at once |
 | `src/testdata/` | Test-only keys (see its README) |
 | `src/dashboard.html` | The whole dashboard: HTML, CSS and JavaScript in one file, embedded with `include_str!` |
 | `assets/` | Dashboard icons and the service worker (`sw.js`) |
 | `guest/user-data.yaml` | Cloud-init recipe and guest scripts (`kiln-job`, `kiln-steps`, `kiln-cache`) baked into the VM image |
 | `deploy/kiln.service` | systemd user unit |
+| `flake.nix`, `nix/` | The Nix package, the NixOS module and its VM test ([docs/nix.md](docs/nix.md)) |
 | `examples/` | Small projects used by the stacks workflow |
 | `docs/` | Architecture, configuration, stack compatibility |
 
@@ -47,6 +58,10 @@ cargo test --locked
 ```
 
 `rustfmt.toml` sets a width of 140, so run `cargo fmt` rather than formatting by hand. Warnings are errors in CI. Logic with a branch, a parser or a security decision gets a small unit test next to it (most modules already have a `tests` section to copy).
+
+The tests write to `TMPDIR`: point it at a disk directory if `/tmp` is a small tmpfs (one test preallocates a 1.3 GiB file), and use a path without `.cache` in it (`guest_run_gitea` checks that no path it sees contains `.cache`).
+
+The Nix package (`nix build .#kiln`, which runs `cargo test` in the build sandbox) and the NixOS module test (`nix build .#checks.x86_64-linux.module`, needs KVM) are checked by the `nix` workflow.
 
 ## The dashboard
 
@@ -91,7 +106,7 @@ ssh box 'cd ~/src/kiln && cargo build --release --locked \
 
 ## Releases
 
-Bump `version` in `Cargo.toml` and add a `## [x.y.z] - date` section to `CHANGELOG.md` (the release workflow uses it as the release notes), then tag `vx.y.z` on main. The tag must match `Cargo.toml`. The release workflow builds `kiln-<version>-x86_64-linux.tar.gz` and its `.sha256`.
+Bump `version` in `Cargo.toml` and add a `## [x.y.z] - date` section to `CHANGELOG.md` (the release workflow uses it as the release notes), then tag `vx.y.z` on main. The tag must match `Cargo.toml`. The release workflow builds glibc and static musl tarballs for x86_64 and aarch64 Linux (the macOS build is paused), signs each with the release key in the `release` environment, publishes them with their `.sha256` and `.sig`, and publishes `kiln-ci` to crates.io. If the guest recipe (`RECIPE` in `src/vm.rs`) changed, say so in the release notes: kiln launches nothing on an older image until it is rebaked.
 
 ## License
 
